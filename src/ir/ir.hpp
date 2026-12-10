@@ -7,6 +7,7 @@
 #include <utility>
 
 namespace merajs {
+
 enum class Op {
     ConstNumber,
     ConstString,
@@ -17,7 +18,10 @@ enum class Op {
     Mul,
     Div,
     Neg,
-    Print
+    Print,
+    BranchCompare,
+    Jump,
+    Label
 };
 
 struct Instruction {
@@ -32,12 +36,21 @@ struct Instruction {
 class IRGenerator {
     std::vector<Instruction> code;
     int temp = 0;
+    int label = 0;
+
+    std::string newTemp() {
+        return "%t" + std::to_string(temp++);
+    }
+
+    std::string newLabel() {
+        return "L" + std::to_string(label++);
+    }
 
     std::string expression(const ExprPtr& e) {
         if (auto l = std::dynamic_pointer_cast<Literal>(e)) {
-            std::string id = "%t" + std::to_string(temp++);
+            std::string id = newTemp();
 
-            Instruction i;
+            Instruction i{};
             i.result = id;
             i.value = l->value;
 
@@ -53,9 +66,9 @@ class IRGenerator {
         }
 
         if (auto v = std::dynamic_pointer_cast<Variable>(e)) {
-            std::string id = "%t" + std::to_string(temp++);
+            std::string id = newTemp();
 
-            Instruction i;
+            Instruction i{};
             i.op = Op::Load;
             i.result = id;
             i.name = v->name;
@@ -69,9 +82,9 @@ class IRGenerator {
                 throw std::runtime_error("Unknown unary operator");
 
             std::string operand = expression(u->operand);
-            std::string id = "%t" + std::to_string(temp++);
+            std::string id = newTemp();
 
-            Instruction i;
+            Instruction i{};
             i.op = Op::Neg;
             i.result = id;
             i.a = operand;
@@ -83,10 +96,9 @@ class IRGenerator {
         if (auto b = std::dynamic_pointer_cast<Binary>(e)) {
             std::string left = expression(b->left);
             std::string right = expression(b->right);
+            std::string id = newTemp();
 
-            std::string id = "%t" + std::to_string(temp++);
-
-            Instruction i;
+            Instruction i{};
             i.result = id;
             i.a = left;
             i.b = right;
@@ -95,7 +107,9 @@ class IRGenerator {
             else if (b->op == "-") i.op = Op::Sub;
             else if (b->op == "*") i.op = Op::Mul;
             else if (b->op == "/") i.op = Op::Div;
-            else throw std::runtime_error("Unknown operator");
+            else throw std::runtime_error(
+                "Comparison is only supported in if conditions"
+            );
 
             code.push_back(i);
             return id;
@@ -130,15 +144,12 @@ class IRGenerator {
         return result;
     }
 
-public:
-    std::vector<Instruction> generate(
-        const std::vector<StmtPtr>& statements
-    ) {
-        for (const auto& s : statements) {
+    void statements(const std::vector<StmtPtr>& body) {
+        for (const auto& s : body) {
             if (auto d = std::dynamic_pointer_cast<Declaration>(s)) {
                 std::string value = expression(d->value);
 
-                Instruction i;
+                Instruction i{};
                 i.op = Op::Store;
                 i.name = d->name;
                 i.a = value;
@@ -148,21 +159,85 @@ public:
                 std::dynamic_pointer_cast<Assignment>(s)) {
                 std::string value = expression(a->value);
 
-                Instruction i;
+                Instruction i{};
                 i.op = Op::Store;
                 i.name = a->name;
                 i.a = value;
                 code.push_back(i);
             }
             else if (auto l = std::dynamic_pointer_cast<Log>(s)) {
-                Instruction i;
+                Instruction i{};
                 i.op = Op::Print;
                 i.a = expression(l->value);
                 code.push_back(i);
             }
-        }
+            else if (auto branch =
+                std::dynamic_pointer_cast<IfStatement>(s)) {
 
+                auto condition =
+                    std::dynamic_pointer_cast<Binary>(
+                        branch->condition
+                    );
+
+                if (!condition ||
+                    (condition->op != "==" &&
+                     condition->op != "!=" &&
+                     condition->op != "<" &&
+                     condition->op != ">" &&
+                     condition->op != "<=" &&
+                     condition->op != ">=")) {
+                    throw std::runtime_error(
+                        "if requires a comparison expression"
+                    );
+                }
+
+                std::string left = expression(condition->left);
+                std::string right = expression(condition->right);
+
+                std::string elseLabel = newLabel();
+                std::string endLabel = newLabel();
+
+                Instruction test{};
+                test.op = Op::BranchCompare;
+                test.a = left;
+                test.b = right;
+                test.value = condition->op;
+                test.name = elseLabel;
+                code.push_back(test);
+
+                statements(branch->thenBody);
+
+                if (!branch->elseBody.empty()) {
+                    Instruction jump{};
+                    jump.op = Op::Jump;
+                    jump.name = endLabel;
+                    code.push_back(jump);
+                }
+
+                Instruction elseMark{};
+                elseMark.op = Op::Label;
+                elseMark.name = elseLabel;
+                code.push_back(elseMark);
+
+                statements(branch->elseBody);
+
+                if (!branch->elseBody.empty()) {
+                    Instruction endMark{};
+                    endMark.op = Op::Label;
+                    endMark.name = endLabel;
+                    code.push_back(endMark);
+                }
+            }
+        }
+    }
+
+public:
+    std::vector<Instruction> generate(
+        const std::vector<StmtPtr>& input
+    ) {
+        statements(input);
         return code;
     }
 };
+
 }

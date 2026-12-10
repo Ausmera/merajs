@@ -1,6 +1,7 @@
 #pragma once
 #include "../lexer/lexer.hpp"
 #include "ast.hpp"
+
 #include <vector>
 #include <string>
 #include <stdexcept>
@@ -9,6 +10,7 @@
 #include <utility>
 
 namespace merajs {
+
 class Parser {
     std::vector<Token> tokens;
     size_t pos = 0;
@@ -81,7 +83,7 @@ class Parser {
         return left;
     }
 
-    ExprPtr expression() {
+    ExprPtr addition() {
         auto left = multiplication();
 
         while (peek() == "+" || peek() == "-") {
@@ -94,6 +96,104 @@ class Parser {
         return left;
     }
 
+    ExprPtr comparison() {
+        auto left = addition();
+
+        while (peek() == "==" || peek() == "!=" ||
+               peek() == "<" || peek() == ">" ||
+               peek() == "<=" || peek() == ">=") {
+            std::string op = take();
+            auto right = addition();
+
+            left = std::make_shared<Binary>(op, left, right);
+        }
+
+        return left;
+    }
+
+    ExprPtr expression() {
+        return comparison();
+    }
+
+    std::vector<StmtPtr> block() {
+        expect("{");
+
+        std::vector<StmtPtr> statements;
+
+        while (peek() != "}") {
+            if (peek() == "<EOF>")
+                throw std::runtime_error("Unterminated block");
+
+            statements.push_back(statement());
+        }
+
+        expect("}");
+        return statements;
+    }
+
+    StmtPtr statement() {
+        if (match("let") || match("const") || match("var")) {
+            std::string name = take();
+            expect("=");
+
+            auto result = std::make_shared<Declaration>(
+                name, expression()
+            );
+
+            match(";");
+            return result;
+        }
+
+        if (match("if")) {
+            expect("(");
+            auto condition = expression();
+            expect(")");
+
+            auto thenBody = block();
+            std::vector<StmtPtr> elseBody;
+
+            if (match("else"))
+                elseBody = block();
+
+            return std::make_shared<IfStatement>(
+                condition,
+                std::move(thenBody),
+                std::move(elseBody)
+            );
+        }
+
+        if (match("console")) {
+            expect(".");
+            expect("log");
+            expect("(");
+
+            auto value = expression();
+
+            expect(")");
+            match(";");
+
+            return std::make_shared<Log>(value);
+        }
+
+        std::string name = take();
+
+        if (name.empty() ||
+            !(std::isalpha((unsigned char)name[0]) ||
+              name[0] == '_' || name[0] == '$'))
+            throw std::runtime_error(
+                "Expected statement, got: " + name
+            );
+
+        expect("=");
+
+        auto result = std::make_shared<Assignment>(
+            name, expression()
+        );
+
+        match(";");
+        return result;
+    }
+
 public:
     explicit Parser(std::vector<Token> t)
         : tokens(std::move(t)) {}
@@ -101,59 +201,11 @@ public:
     std::vector<StmtPtr> parse() {
         std::vector<StmtPtr> result;
 
-        while (peek() != "<EOF>") {
-            if (match("let") || match("const") || match("var")) {
-                std::string name = take();
-                expect("=");
-
-                result.push_back(
-                    std::make_shared<Declaration>(
-                        name, expression()
-                    )
-                );
-
-                match(";");
-                continue;
-            }
-
-            if (match("console")) {
-                expect(".");
-                expect("log");
-                expect("(");
-
-                auto value = expression();
-
-                expect(")");
-
-                result.push_back(
-                    std::make_shared<Log>(value)
-                );
-
-                match(";");
-                continue;
-            }
-
-            std::string name = take();
-
-            if (name.empty() ||
-                !(std::isalpha((unsigned char)name[0]) ||
-                  name[0] == '_' || name[0] == '$'))
-                throw std::runtime_error(
-                    "Expected statement, got: " + name
-                );
-
-            expect("=");
-
-            result.push_back(
-                std::make_shared<Assignment>(
-                    name, expression()
-                )
-            );
-
-            match(";");
-        }
+        while (peek() != "<EOF>")
+            result.push_back(statement());
 
         return result;
     }
 };
+
 }

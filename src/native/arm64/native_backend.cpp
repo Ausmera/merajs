@@ -22,6 +22,12 @@ struct StringFixup {
     size_t dataOffset;
 };
 
+struct BranchFixup {
+    size_t instruction;
+    std::string label;
+    bool conditional;
+};
+
 bool NativeBackend::compile(
     const std::vector<Instruction>& code,
     const std::string& output,
@@ -66,6 +72,9 @@ bool NativeBackend::compile(
 
         std::vector<uint8_t> data;
         std::vector<StringFixup> fixups;
+
+        std::unordered_map<std::string, size_t> labels;
+        std::vector<BranchFixup> branchFixups;
 
         auto slotOffset = [&](size_t slot) -> uint16_t {
             size_t offset = slot * 8;
@@ -416,6 +425,59 @@ bool NativeBackend::compile(
                     break;
                 }
 
+                case Op::BranchCompare: {
+                    Value a = get(i.a);
+                    Value b = get(i.b);
+
+                    loadValue(a, 9);
+                    loadValue(b, 10);
+                    encoder.cmp(9, 10);
+
+                    // Переход выполняется, когда условие НЕ выполнено.
+                    uint8_t falseCondition;
+
+                    if (i.value == "==") falseCondition = 1;       // B.NE
+                    else if (i.value == "!=") falseCondition = 0;  // B.EQ
+                    else if (i.value == "<") falseCondition = 10;  // B.GE
+                    else if (i.value == ">") falseCondition = 13;  // B.LE
+                    else if (i.value == "<=") falseCondition = 12; // B.GT
+                    else if (i.value == ">=") falseCondition = 11; // B.LT
+                    else
+                        throw std::runtime_error(
+                            "Unsupported comparison operator: " + i.value
+                        );
+
+                    size_t branch = encoder.bCond(falseCondition);
+                    branchFixups.push_back({
+                        branch,
+                        i.name,
+                        true
+                    });
+                    break;
+                }
+
+                case Op::Jump: {
+                    size_t branch = encoder.b();
+                    branchFixups.push_back({
+                        branch,
+                        i.name,
+                        false
+                    });
+                    break;
+                }
+
+                case Op::Label: {
+                    if (!labels.emplace(
+                            i.name,
+                            encoder.code().size()
+                        ).second) {
+                        throw std::runtime_error(
+                            "Duplicate label: " + i.name
+                        );
+                    }
+                    break;
+                }
+
                 case Op::Print: {
                     Value value = get(i.a);
 
@@ -462,6 +524,22 @@ bool NativeBackend::compile(
         encoder.movImmediate(0, 0);
         encoder.movImmediate(8, 93);
         encoder.svc();
+
+        // Patch conditional and unconditional branches.
+        for (const auto& fixup : branchFixups) {
+            auto target = labels.find(fixup.label);
+
+            if (target == labels.end()) {
+                throw std::runtime_error(
+                    "Unknown label: " + fixup.label
+                );
+            }
+
+            if (fixup.conditional)
+                encoder.patchBCond(fixup.instruction, target->second);
+            else
+                encoder.patchB(fixup.instruction, target->second);
+        }
 
         // Patch string addresses.
         size_t codeSize = encoder.code().size() * 4;

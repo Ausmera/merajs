@@ -152,7 +152,8 @@ public:
                 uses[i.a]++;
 
             if (i.op == Op::Add || i.op == Op::Sub ||
-                i.op == Op::Mul || i.op == Op::Div) {
+                i.op == Op::Mul || i.op == Op::Div ||
+                i.op == Op::BranchCompare) {
                 uses[i.a]++;
                 uses[i.b]++;
             }

@@ -197,6 +197,28 @@ size_t Encoder::bCond(uint8_t condition) {
     return index;
 }
 
+size_t Encoder::b() {
+    size_t index = instructions.size();
+    instructions.push_back(0x14000000u);
+    return index;
+}
+
+void Encoder::patchB(size_t index, size_t target) {
+    if (index >= instructions.size())
+        throw std::runtime_error("Invalid branch index");
+
+    int64_t delta =
+        static_cast<int64_t>(target) -
+        static_cast<int64_t>(index);
+
+    if (delta < -(1LL << 25) || delta >= (1LL << 25))
+        throw std::runtime_error("Branch target out of range");
+
+    instructions[index] =
+        0x14000000u |
+        (static_cast<uint32_t>(delta) & 0x03FFFFFFu);
+}
+
 void Encoder::patchBCond(size_t index, size_t target) {
     if (index >= instructions.size())
         throw std::runtime_error("Invalid branch index");

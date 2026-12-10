@@ -35,6 +35,8 @@ public:
     void cmpZero(uint8_t rn);
 
     size_t bCond(uint8_t condition);
+    size_t b();
+    void patchB(size_t index, size_t target);
     void patchBCond(size_t index, size_t target);
 
     void adr(uint8_t rd, int32_t offset);

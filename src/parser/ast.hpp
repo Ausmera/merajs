@@ -2,8 +2,10 @@
 #include <string>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace merajs {
+
 struct Node {
     virtual ~Node() = default;
 };
@@ -67,4 +69,19 @@ struct Log : Statement {
 
     explicit Log(ExprPtr v) : value(std::move(v)) {}
 };
+
+struct IfStatement : Statement {
+    ExprPtr condition;
+    std::vector<StmtPtr> thenBody;
+    std::vector<StmtPtr> elseBody;
+
+    IfStatement(
+        ExprPtr c,
+        std::vector<StmtPtr> t,
+        std::vector<StmtPtr> e
+    ) : condition(std::move(c)),
+        thenBody(std::move(t)),
+        elseBody(std::move(e)) {}
+};
+
 }

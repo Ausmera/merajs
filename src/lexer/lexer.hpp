@@ -6,6 +6,7 @@
 #include <utility>
 
 namespace merajs {
+
 struct Token {
     std::string text;
 };
@@ -84,7 +85,19 @@ public:
                 continue;
             }
 
-            if (std::string("+-*/=();.").find(c) !=
+            // Two-character operators.
+            if (pos + 1 < src.size()) {
+                std::string pair = src.substr(pos, 2);
+
+                if (pair == "==" || pair == "!=" ||
+                    pair == "<=" || pair == ">=") {
+                    out.push_back({pair});
+                    pos += 2;
+                    continue;
+                }
+            }
+
+            if (std::string("+-*/=();.{}<>!").find(c) !=
                 std::string::npos) {
                 out.push_back({std::string(1, c)});
                 ++pos;
@@ -100,4 +113,5 @@ public:
         return out;
     }
 };
+
 }
