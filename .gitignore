@@ -1,0 +1,13 @@
+build/
+cmake-build-*/
+*.o
+*.a
+*.so
+*.elf
+*.mir
+*.merajs.cpp
+.vscode/
+.idea/
+*.tmp
+*.log
+.DS_Store

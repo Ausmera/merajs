@@ -1,0 +1,62 @@
+#pragma once
+#include <string>
+#include <memory>
+#include <utility>
+
+namespace merajs {
+struct Node {
+    virtual ~Node() = default;
+};
+
+struct Expr : Node {};
+struct Statement : Node {};
+
+using ExprPtr = std::shared_ptr<Expr>;
+using StmtPtr = std::shared_ptr<Statement>;
+
+struct Literal : Expr {
+    std::string value;
+    bool isString;
+
+    Literal(std::string v, bool s)
+        : value(std::move(v)), isString(s) {}
+};
+
+struct Variable : Expr {
+    std::string name;
+
+    explicit Variable(std::string n) : name(std::move(n)) {}
+};
+
+struct Binary : Expr {
+    std::string op;
+    ExprPtr left;
+    ExprPtr right;
+
+    Binary(std::string o, ExprPtr l, ExprPtr r)
+        : op(std::move(o)), left(std::move(l)),
+          right(std::move(r)) {}
+};
+
+struct Declaration : Statement {
+    std::string name;
+    ExprPtr value;
+
+    Declaration(std::string n, ExprPtr v)
+        : name(std::move(n)), value(std::move(v)) {}
+};
+
+struct Assignment : Statement {
+    std::string name;
+    ExprPtr value;
+
+    Assignment(std::string n, ExprPtr v)
+        : name(std::move(n)), value(std::move(v)) {}
+};
+
+struct Log : Statement {
+    ExprPtr value;
+
+    explicit Log(ExprPtr v) : value(std::move(v)) {}
+};
+}

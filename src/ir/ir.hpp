@@ -1,0 +1,151 @@
+#pragma once
+#include "../parser/ast.hpp"
+#include <string>
+#include <vector>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+
+namespace merajs {
+enum class Op {
+    ConstNumber,
+    ConstString,
+    Load,
+    Store,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Print
+};
+
+struct Instruction {
+    Op op;
+    std::string result;
+    std::string a;
+    std::string b;
+    std::string name;
+    std::string value;
+};
+
+class IRGenerator {
+    std::vector<Instruction> code;
+    int temp = 0;
+
+    std::string expression(const ExprPtr& e) {
+        if (auto l = std::dynamic_pointer_cast<Literal>(e)) {
+            std::string id = "%t" + std::to_string(temp++);
+
+            Instruction i;
+            i.result = id;
+            i.value = l->value;
+
+            if (l->isString) {
+                i.op = Op::ConstString;
+                i.value = decodeString(l->value);
+            } else {
+                i.op = Op::ConstNumber;
+            }
+
+            code.push_back(i);
+            return id;
+        }
+
+        if (auto v = std::dynamic_pointer_cast<Variable>(e)) {
+            std::string id = "%t" + std::to_string(temp++);
+
+            Instruction i;
+            i.op = Op::Load;
+            i.result = id;
+            i.name = v->name;
+
+            code.push_back(i);
+            return id;
+        }
+
+        if (auto b = std::dynamic_pointer_cast<Binary>(e)) {
+            std::string left = expression(b->left);
+            std::string right = expression(b->right);
+
+            std::string id = "%t" + std::to_string(temp++);
+
+            Instruction i;
+            i.result = id;
+            i.a = left;
+            i.b = right;
+
+            if (b->op == "+") i.op = Op::Add;
+            else if (b->op == "-") i.op = Op::Sub;
+            else if (b->op == "*") i.op = Op::Mul;
+            else if (b->op == "/") i.op = Op::Div;
+            else throw std::runtime_error("Unknown operator");
+
+            code.push_back(i);
+            return id;
+        }
+
+        throw std::runtime_error("Unknown AST expression");
+    }
+
+    static std::string decodeString(const std::string& raw) {
+        std::string result;
+
+        for (size_t i = 1; i + 1 < raw.size(); ++i) {
+            char c = raw[i];
+
+            if (c == '\\' && i + 1 < raw.size() - 1) {
+                char next = raw[++i];
+
+                switch (next) {
+                    case 'n': result += '\n'; break;
+                    case 'r': result += '\r'; break;
+                    case 't': result += '\t'; break;
+                    case '\\': result += '\\'; break;
+                    case '"': result += '"'; break;
+                    case '\'': result += '\''; break;
+                    default: result += next; break;
+                }
+            } else {
+                result += c;
+            }
+        }
+
+        return result;
+    }
+
+public:
+    std::vector<Instruction> generate(
+        const std::vector<StmtPtr>& statements
+    ) {
+        for (const auto& s : statements) {
+            if (auto d = std::dynamic_pointer_cast<Declaration>(s)) {
+                std::string value = expression(d->value);
+
+                Instruction i;
+                i.op = Op::Store;
+                i.name = d->name;
+                i.a = value;
+                code.push_back(i);
+            }
+            else if (auto a =
+                std::dynamic_pointer_cast<Assignment>(s)) {
+                std::string value = expression(a->value);
+
+                Instruction i;
+                i.op = Op::Store;
+                i.name = a->name;
+                i.a = value;
+                code.push_back(i);
+            }
+            else if (auto l = std::dynamic_pointer_cast<Log>(s)) {
+                Instruction i;
+                i.op = Op::Print;
+                i.a = expression(l->value);
+                code.push_back(i);
+            }
+        }
+
+        return code;
+    }
+};
+}
