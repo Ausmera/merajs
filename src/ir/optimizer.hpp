@@ -31,6 +31,25 @@ public:
                 continue;
             }
 
+            if (i.op == Op::Neg) {
+                auto operand = constants.find(i.a);
+
+                if (operand != constants.end()) {
+                    double result = -operand->second;
+
+                    if (std::isfinite(result)) {
+                        i.op = Op::ConstNumber;
+                        i.value = std::to_string(result);
+                        i.a.clear();
+                        constants[i.result] = result;
+                        continue;
+                    }
+                }
+
+                constants.erase(i.result);
+                continue;
+            }
+
             if (i.op == Op::Add || i.op == Op::Sub ||
                 i.op == Op::Mul || i.op == Op::Div) {
 
@@ -76,6 +95,9 @@ public:
 
         for (const auto& i : code) {
             if (i.op == Op::Store || i.op == Op::Print)
+                uses[i.a]++;
+
+            if (i.op == Op::Neg)
                 uses[i.a]++;
 
             if (i.op == Op::Add || i.op == Op::Sub ||

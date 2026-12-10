@@ -28,6 +28,14 @@ struct Variable : Expr {
     explicit Variable(std::string n) : name(std::move(n)) {}
 };
 
+struct Unary : Expr {
+    std::string op;
+    ExprPtr operand;
+
+    Unary(std::string o, ExprPtr e)
+        : op(std::move(o)), operand(std::move(e)) {}
+};
+
 struct Binary : Expr {
     std::string op;
     ExprPtr left;

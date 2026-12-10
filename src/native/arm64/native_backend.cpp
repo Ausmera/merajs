@@ -262,6 +262,14 @@ bool NativeBackend::compile(
                     break;
                 }
 
+                case Op::Neg: {
+                    Value value = get(i.a);
+                    loadValue(value, 9);
+                    encoder.sub(11, 31, 9);
+                    storeTemp(i.result, 11);
+                    break;
+                }
+
                 case Op::Add: {
                     Value a = get(i.a);
                     Value b = get(i.b);

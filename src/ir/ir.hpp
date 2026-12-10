@@ -16,6 +16,7 @@ enum class Op {
     Sub,
     Mul,
     Div,
+    Neg,
     Print
 };
 
@@ -58,6 +59,22 @@ class IRGenerator {
             i.op = Op::Load;
             i.result = id;
             i.name = v->name;
+
+            code.push_back(i);
+            return id;
+        }
+
+        if (auto u = std::dynamic_pointer_cast<Unary>(e)) {
+            if (u->op != "-")
+                throw std::runtime_error("Unknown unary operator");
+
+            std::string operand = expression(u->operand);
+            std::string id = "%t" + std::to_string(temp++);
+
+            Instruction i;
+            i.op = Op::Neg;
+            i.result = id;
+            i.a = operand;
 
             code.push_back(i);
             return id;

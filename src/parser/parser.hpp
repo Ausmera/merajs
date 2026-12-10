@@ -61,12 +61,19 @@ class Parser {
         throw std::runtime_error("Unexpected expression: " + t);
     }
 
+    ExprPtr unary() {
+        if (match("-"))
+            return std::make_shared<Unary>("-", unary());
+
+        return primary();
+    }
+
     ExprPtr multiplication() {
-        auto left = primary();
+        auto left = unary();
 
         while (peek() == "*" || peek() == "/") {
             std::string op = take();
-            auto right = primary();
+            auto right = unary();
 
             left = std::make_shared<Binary>(op, left, right);
         }
