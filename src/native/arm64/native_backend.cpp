@@ -1,3 +1,5 @@
+#include <cstdlib>
+#include <cerrno>
 #include "native_backend.hpp"
 #include "encoder.hpp"
 #include "../../elf/elf_writer.hpp"
@@ -193,25 +195,48 @@ bool NativeBackend::compile(
             encoder.svc();
         };
 
+        auto emitRuntimeError = [&](const std::string& message) {
+            // write(2, message, length)
+            encoder.movImmediate(0, 2);
+
+            size_t adrIndex = encoder.code().size();
+            encoder.adr(1, 0);
+
+            encoder.movImmediate(2, message.size());
+            encoder.movImmediate(8, 64);
+            encoder.svc();
+
+            fixups.push_back({adrIndex, data.size()});
+            data.insert(data.end(), message.begin(), message.end());
+
+            // exit(1)
+            encoder.movImmediate(0, 1);
+            encoder.movImmediate(8, 93);
+            encoder.svc();
+        };
+
         for (const auto& i : code) {
             switch (i.op) {
                 case Op::ConstNumber: {
-                    double number = std::stod(i.value);
+                    errno = 0;
+                    char* end = nullptr;
 
-                    if (!std::isfinite(number) ||
-                        std::trunc(number) != number ||
-                        number < static_cast<double>(
-                            std::numeric_limits<int64_t>::min()
-                        ) ||
-                        number >= -static_cast<double>(
-                            std::numeric_limits<int64_t>::min()
-                        )) {
+                    long long parsed = std::strtoll(
+                        i.value.c_str(),
+                        &end,
+                        10
+                    );
+
+                    if (errno == ERANGE ||
+                        end == i.value.c_str() ||
+                        *end != '\0') {
                         throw std::runtime_error(
-                            "Only signed 64-bit integer constants are supported"
+                            "Invalid signed 64-bit integer constant: [" +
+                            i.value + "]"
                         );
                     }
 
-                    int64_t integer = static_cast<int64_t>(number);
+                    int64_t integer = static_cast<int64_t>(parsed);
 
                     encoder.movImmediate(
                         9,
@@ -291,7 +316,20 @@ bool NativeBackend::compile(
 
                     loadValue(a, 9);
                     loadValue(b, 10);
-                    encoder.add(11, 9, 10);
+                    encoder.adds(11, 9, 10);
+
+                    // B.VC skips the error handler if no overflow occurred.
+                    size_t noOverflow = encoder.bCond(7);
+
+                    emitRuntimeError(
+                        "Runtime error: integer overflow\n"
+                    );
+
+                    encoder.patchBCond(
+                        noOverflow,
+                        encoder.code().size()
+                    );
+
                     storeTemp(i.result, 11);
                     break;
                 }
@@ -305,51 +343,37 @@ bool NativeBackend::compile(
                     loadValue(a, 9);
                     loadValue(b, 10);
 
-                    if (i.op == Op::Sub)
-                        encoder.sub(11, 9, 10);
-                    else if (i.op == Op::Mul)
-                        encoder.mul(11, 9, 10);
-                    else {
-                        // Explicit runtime check: AArch64 SDIV
-                        // silently returns zero when divisor is zero.
-                        encoder.cmpZero(10);
+                    if (i.op == Op::Sub) {
+                        encoder.subs(11, 9, 10);
 
-                        // B.NE skipError
-                        size_t nonZeroBranch = encoder.bCond(1);
+                        // B.VC skips the error handler if no overflow occurred.
+                        size_t noOverflow = encoder.bCond(7);
 
-                        const std::string message =
-                            "Runtime error: division by zero\n";
-
-                        // write(2, message, length)
-                        encoder.movImmediate(0, 2);
-
-                        size_t adrIndex = encoder.code().size();
-                        encoder.adr(1, 0);
-
-                        encoder.movImmediate(2, message.size());
-                        encoder.movImmediate(8, 64);
-                        encoder.svc();
-
-                        fixups.push_back({
-                            adrIndex,
-                            data.size()
-                        });
-
-                        data.insert(
-                            data.end(),
-                            message.begin(),
-                            message.end()
+                        emitRuntimeError(
+                            "Runtime error: integer overflow\n"
                         );
 
-                        // exit(1)
-                        encoder.movImmediate(0, 1);
-                        encoder.movImmediate(8, 93);
-                        encoder.svc();
+                        encoder.patchBCond(
+                            noOverflow,
+                            encoder.code().size()
+                        );
+                    }
+                    else if (i.op == Op::Mul) {
+                        encoder.mul(11, 9, 10);
+                    }
+                    else {
+                        // AArch64 SDIV silently returns zero for divisor zero.
+                        encoder.cmpZero(10);
 
-                        size_t skipErrorTarget = encoder.code().size();
+                        size_t nonZeroBranch = encoder.bCond(1);
+
+                        emitRuntimeError(
+                            "Runtime error: division by zero\n"
+                        );
+
                         encoder.patchBCond(
                             nonZeroBranch,
-                            skipErrorTarget
+                            encoder.code().size()
                         );
 
                         encoder.sdiv(11, 9, 10);

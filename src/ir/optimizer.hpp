@@ -1,28 +1,51 @@
 #pragma once
+
 #include "ir.hpp"
-#include <unordered_map>
-#include <cmath>
+
+#include <cerrno>
+#include <cstdlib>
+#include <cstdint>
+#include <limits>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace merajs {
+
 class IROptimizer {
+    static bool parseInteger(const std::string& text, int64_t& value) {
+        errno = 0;
+        char* end = nullptr;
+
+        long long parsed = std::strtoll(text.c_str(), &end, 10);
+
+        if (errno == ERANGE ||
+            end == text.c_str() ||
+            *end != '\0') {
+            return false;
+        }
+
+        value = static_cast<int64_t>(parsed);
+        return true;
+    }
+
 public:
     std::vector<Instruction> optimize(
         const std::vector<Instruction>& input
     ) {
         std::vector<Instruction> code = input;
 
-        // Таблица известных числовых констант.
-        std::unordered_map<std::string, double> constants;
+        std::unordered_map<std::string, int64_t> constants;
 
         for (auto& i : code) {
             if (i.op == Op::ConstNumber) {
-                try {
-                    constants[i.result] = std::stod(i.value);
-                } catch (...) {
+                int64_t value;
+
+                if (parseInteger(i.value, value))
+                    constants[i.result] = value;
+                else
                     constants.erase(i.result);
-                }
+
                 continue;
             }
 
@@ -35,12 +58,17 @@ public:
                 auto operand = constants.find(i.a);
 
                 if (operand != constants.end()) {
-                    double result = -operand->second;
+                    int64_t result;
 
-                    if (std::isfinite(result)) {
+                    if (!__builtin_sub_overflow(
+                            int64_t{0},
+                            operand->second,
+                            &result
+                        )) {
                         i.op = Op::ConstNumber;
                         i.value = std::to_string(result);
                         i.a.clear();
+
                         constants[i.result] = result;
                         continue;
                     }
@@ -59,23 +87,46 @@ public:
                 if (left != constants.end() &&
                     right != constants.end()) {
 
-                    double a = left->second;
-                    double b = right->second;
-                    double result = 0;
+                    int64_t a = left->second;
+                    int64_t b = right->second;
+                    int64_t result = 0;
                     bool valid = true;
 
                     switch (i.op) {
-                        case Op::Add: result = a + b; break;
-                        case Op::Sub: result = a - b; break;
-                        case Op::Mul: result = a * b; break;
-                        case Op::Div:
-                            if (b == 0) valid = false;
-                            else result = a / b;
+                        case Op::Add:
+                            valid = !__builtin_add_overflow(
+                                a, b, &result
+                            );
                             break;
-                        default: valid = false; break;
+
+                        case Op::Sub:
+                            valid = !__builtin_sub_overflow(
+                                a, b, &result
+                            );
+                            break;
+
+                        case Op::Mul:
+                            valid = !__builtin_mul_overflow(
+                                a, b, &result
+                            );
+                            break;
+
+                        case Op::Div:
+                            if (b == 0 ||
+                                (a == std::numeric_limits<int64_t>::min() &&
+                                 b == -1)) {
+                                valid = false;
+                            } else {
+                                result = a / b;
+                            }
+                            break;
+
+                        default:
+                            valid = false;
+                            break;
                     }
 
-                    if (valid && std::isfinite(result)) {
+                    if (valid) {
                         i.op = Op::ConstNumber;
                         i.value = std::to_string(result);
                         i.a.clear();
@@ -90,7 +141,7 @@ public:
             }
         }
 
-        // Удаляем константы, на которые больше никто не ссылается.
+        // Remove unused constants.
         std::unordered_map<std::string, int> uses;
 
         for (const auto& i : code) {
@@ -122,4 +173,5 @@ public:
         return optimized;
     }
 };
+
 }
