@@ -65,6 +65,22 @@ void Encoder::sub(uint8_t rd, uint8_t rn, uint8_t rm) {
     );
 }
 
+void Encoder::adds(uint8_t rd, uint8_t rn, uint8_t rm) {
+    instructions.push_back(
+        0xAB000000u |
+        (static_cast<uint32_t>(rm) << 16) |
+        (static_cast<uint32_t>(rn) << 5) | rd
+    );
+}
+
+void Encoder::subs(uint8_t rd, uint8_t rn, uint8_t rm) {
+    instructions.push_back(
+        0xEB000000u |
+        (static_cast<uint32_t>(rm) << 16) |
+        (static_cast<uint32_t>(rn) << 5) | rd
+    );
+}
+
 void Encoder::mul(uint8_t rd, uint8_t rn, uint8_t rm) {
     instructions.push_back(
         0x9B007C00u |

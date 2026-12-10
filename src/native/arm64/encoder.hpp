@@ -16,6 +16,8 @@ public:
 
     void add(uint8_t rd, uint8_t rn, uint8_t rm);
     void sub(uint8_t rd, uint8_t rn, uint8_t rm);
+    void adds(uint8_t rd, uint8_t rn, uint8_t rm);
+    void subs(uint8_t rd, uint8_t rn, uint8_t rm);
     void mul(uint8_t rd, uint8_t rn, uint8_t rm);
     void sdiv(uint8_t rd, uint8_t rn, uint8_t rm);
     void udiv(uint8_t rd, uint8_t rn, uint8_t rm);
