@@ -309,8 +309,51 @@ bool NativeBackend::compile(
                         encoder.sub(11, 9, 10);
                     else if (i.op == Op::Mul)
                         encoder.mul(11, 9, 10);
-                    else
+                    else {
+                        // Explicit runtime check: AArch64 SDIV
+                        // silently returns zero when divisor is zero.
+                        encoder.cmpZero(10);
+
+                        // B.NE skipError
+                        size_t nonZeroBranch = encoder.bCond(1);
+
+                        const std::string message =
+                            "Runtime error: division by zero\n";
+
+                        // write(2, message, length)
+                        encoder.movImmediate(0, 2);
+
+                        size_t adrIndex = encoder.code().size();
+                        encoder.adr(1, 0);
+
+                        encoder.movImmediate(2, message.size());
+                        encoder.movImmediate(8, 64);
+                        encoder.svc();
+
+                        fixups.push_back({
+                            adrIndex,
+                            data.size()
+                        });
+
+                        data.insert(
+                            data.end(),
+                            message.begin(),
+                            message.end()
+                        );
+
+                        // exit(1)
+                        encoder.movImmediate(0, 1);
+                        encoder.movImmediate(8, 93);
+                        encoder.svc();
+
+                        size_t skipErrorTarget = encoder.code().size();
+                        encoder.patchBCond(
+                            nonZeroBranch,
+                            skipErrorTarget
+                        );
+
                         encoder.sdiv(11, 9, 10);
+                    }
 
                     storeTemp(i.result, 11);
                     break;
