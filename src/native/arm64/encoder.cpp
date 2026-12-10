@@ -89,6 +89,14 @@ void Encoder::mul(uint8_t rd, uint8_t rn, uint8_t rm) {
     );
 }
 
+void Encoder::smulh(uint8_t rd, uint8_t rn, uint8_t rm) {
+    instructions.push_back(
+        0x9B407C00u |
+        (static_cast<uint32_t>(rm) << 16) |
+        (static_cast<uint32_t>(rn) << 5) | rd
+    );
+}
+
 void Encoder::sdiv(uint8_t rd, uint8_t rn, uint8_t rm) {
     instructions.push_back(
         0x9AC00C00u |

@@ -359,7 +359,40 @@ bool NativeBackend::compile(
                         );
                     }
                     else if (i.op == Op::Mul) {
+                        // Full signed product: high 64 bits and low 64 bits.
+                        encoder.smulh(12, 9, 10);
                         encoder.mul(11, 9, 10);
+
+                        // If low result is nonnegative, high must be zero.
+                        encoder.cmpZero(11);
+                        size_t negativeBranch = encoder.bCond(4); // B.MI
+
+                        encoder.cmpZero(12);
+                        size_t positiveOK = encoder.bCond(0); // B.EQ
+
+                        emitRuntimeError(
+                            "Runtime error: integer overflow\n"
+                        );
+
+                        // Negative results continue to the -1 check.
+                        encoder.patchBCond(
+                            negativeBranch,
+                            encoder.code().size()
+                        );
+
+                        encoder.movImmediate(13, UINT64_MAX);
+                        encoder.cmp(12, 13);
+                        size_t negativeOK = encoder.bCond(0); // B.EQ
+
+                        emitRuntimeError(
+                            "Runtime error: integer overflow\n"
+                        );
+
+                        // Both valid cases jump to the end.
+                        size_t successTarget = encoder.code().size();
+
+                        encoder.patchBCond(positiveOK, successTarget);
+                        encoder.patchBCond(negativeOK, successTarget);
                     }
                     else {
                         // AArch64 SDIV silently returns zero for divisor zero.
