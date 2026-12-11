@@ -433,21 +433,27 @@ bool NativeBackend::compile(
                     loadValue(b, 10);
                     encoder.cmp(9, 10);
 
-                    // Переход выполняется, когда условие НЕ выполнено.
-                    uint8_t falseCondition;
+                    // ARM64 condition codes for signed comparisons.
+                    uint8_t trueCondition;
 
-                    if (i.value == "==") falseCondition = 1;       // B.NE
-                    else if (i.value == "!=") falseCondition = 0;  // B.EQ
-                    else if (i.value == "<") falseCondition = 10;  // B.GE
-                    else if (i.value == ">") falseCondition = 13;  // B.LE
-                    else if (i.value == "<=") falseCondition = 12; // B.GT
-                    else if (i.value == ">=") falseCondition = 11; // B.LT
+                    if (i.value == "==") trueCondition = 0;       // EQ
+                    else if (i.value == "!=") trueCondition = 1;  // NE
+                    else if (i.value == "<") trueCondition = 11;  // LT
+                    else if (i.value == ">") trueCondition = 12;  // GT
+                    else if (i.value == "<=") trueCondition = 13; // LE
+                    else if (i.value == ">=") trueCondition = 10; // GE
                     else
                         throw std::runtime_error(
                             "Unsupported comparison operator: " + i.value
                         );
 
-                    size_t branch = encoder.bCond(falseCondition);
+                    // BranchCompare normally branches when false.
+                    // result == "true" requests the opposite behavior.
+                    uint8_t condition = i.result == "true"
+                        ? trueCondition
+                        : static_cast<uint8_t>(trueCondition ^ 1u);
+
+                    size_t branch = encoder.bCond(condition);
                     branchFixups.push_back({
                         branch,
                         i.name,

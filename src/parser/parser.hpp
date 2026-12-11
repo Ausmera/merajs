@@ -67,6 +67,9 @@ class Parser {
         if (match("-"))
             return std::make_shared<Unary>("-", unary());
 
+        if (match("!"))
+            return std::make_shared<Unary>("!", unary());
+
         return primary();
     }
 
@@ -111,8 +114,30 @@ class Parser {
         return left;
     }
 
+    ExprPtr logicalAnd() {
+        auto left = comparison();
+
+        while (match("&&")) {
+            auto right = comparison();
+            left = std::make_shared<Binary>("&&", left, right);
+        }
+
+        return left;
+    }
+
+    ExprPtr logicalOr() {
+        auto left = logicalAnd();
+
+        while (match("||")) {
+            auto right = logicalAnd();
+            left = std::make_shared<Binary>("||", left, right);
+        }
+
+        return left;
+    }
+
     ExprPtr expression() {
-        return comparison();
+        return logicalOr();
     }
 
     std::vector<StmtPtr> block() {
@@ -152,8 +177,13 @@ class Parser {
             auto thenBody = block();
             std::vector<StmtPtr> elseBody;
 
-            if (match("else"))
-                elseBody = block();
+            if (match("else")) {
+                if (peek() == "if") {
+                    elseBody.push_back(statement());
+                } else {
+                    elseBody = block();
+                }
+            }
 
             return std::make_shared<IfStatement>(
                 condition,

@@ -46,6 +46,26 @@ class IRGenerator {
         return "L" + std::to_string(label++);
     }
 
+    void markLabel(const std::string& name) {
+        Instruction i{};
+        i.op = Op::Label;
+        i.name = name;
+        code.push_back(i);
+    }
+
+    void jump(const std::string& name) {
+        Instruction i{};
+        i.op = Op::Jump;
+        i.name = name;
+        code.push_back(i);
+    }
+
+    static bool isComparison(const std::string& op) {
+        return op == "==" || op == "!=" ||
+               op == "<" || op == ">" ||
+               op == "<=" || op == ">=";
+    }
+
     std::string expression(const ExprPtr& e) {
         if (auto l = std::dynamic_pointer_cast<Literal>(e)) {
             std::string id = newTemp();
@@ -79,7 +99,9 @@ class IRGenerator {
 
         if (auto u = std::dynamic_pointer_cast<Unary>(e)) {
             if (u->op != "-")
-                throw std::runtime_error("Unknown unary operator");
+                throw std::runtime_error(
+                    "Logical NOT is only supported in conditions"
+                );
 
             std::string operand = expression(u->operand);
             std::string id = newTemp();
@@ -94,6 +116,13 @@ class IRGenerator {
         }
 
         if (auto b = std::dynamic_pointer_cast<Binary>(e)) {
+            if (b->op == "&&" || b->op == "||" ||
+                isComparison(b->op)) {
+                throw std::runtime_error(
+                    "Logical and comparison expressions are only supported in conditions"
+                );
+            }
+
             std::string left = expression(b->left);
             std::string right = expression(b->right);
             std::string id = newTemp();
@@ -108,7 +137,7 @@ class IRGenerator {
             else if (b->op == "*") i.op = Op::Mul;
             else if (b->op == "/") i.op = Op::Div;
             else throw std::runtime_error(
-                "Comparison is only supported in if conditions"
+                "Unknown binary operator: " + b->op
             );
 
             code.push_back(i);
@@ -144,6 +173,65 @@ class IRGenerator {
         return result;
     }
 
+    // Generates control flow, not a numeric boolean value.
+    // Every path ends at either trueLabel or falseLabel.
+    void emitCondition(
+        const ExprPtr& e,
+        const std::string& trueLabel,
+        const std::string& falseLabel
+    ) {
+        if (auto u = std::dynamic_pointer_cast<Unary>(e)) {
+            if (u->op != "!")
+                throw std::runtime_error(
+                    "Unsupported unary condition: " + u->op
+                );
+
+            emitCondition(u->operand, falseLabel, trueLabel);
+            return;
+        }
+
+        if (auto b = std::dynamic_pointer_cast<Binary>(e)) {
+            if (b->op == "&&") {
+                std::string next = newLabel();
+
+                emitCondition(b->left, next, falseLabel);
+                markLabel(next);
+                emitCondition(b->right, trueLabel, falseLabel);
+                return;
+            }
+
+            if (b->op == "||") {
+                std::string next = newLabel();
+
+                emitCondition(b->left, trueLabel, next);
+                markLabel(next);
+                emitCondition(b->right, trueLabel, falseLabel);
+                return;
+            }
+
+            if (isComparison(b->op)) {
+                std::string left = expression(b->left);
+                std::string right = expression(b->right);
+
+                Instruction test{};
+                test.op = Op::BranchCompare;
+                test.result = "true";
+                test.a = left;
+                test.b = right;
+                test.value = b->op;
+                test.name = trueLabel;
+                code.push_back(test);
+
+                jump(falseLabel);
+                return;
+            }
+        }
+
+        throw std::runtime_error(
+            "Condition must contain comparisons, &&, || or !"
+        );
+    }
+
     void statements(const std::vector<StmtPtr>& body) {
         for (const auto& s : body) {
             if (auto d = std::dynamic_pointer_cast<Declaration>(s)) {
@@ -174,59 +262,27 @@ class IRGenerator {
             else if (auto branch =
                 std::dynamic_pointer_cast<IfStatement>(s)) {
 
-                auto condition =
-                    std::dynamic_pointer_cast<Binary>(
-                        branch->condition
-                    );
-
-                if (!condition ||
-                    (condition->op != "==" &&
-                     condition->op != "!=" &&
-                     condition->op != "<" &&
-                     condition->op != ">" &&
-                     condition->op != "<=" &&
-                     condition->op != ">=")) {
-                    throw std::runtime_error(
-                        "if requires a comparison expression"
-                    );
-                }
-
-                std::string left = expression(condition->left);
-                std::string right = expression(condition->right);
-
+                std::string thenLabel = newLabel();
                 std::string elseLabel = newLabel();
                 std::string endLabel = newLabel();
 
-                Instruction test{};
-                test.op = Op::BranchCompare;
-                test.a = left;
-                test.b = right;
-                test.value = condition->op;
-                test.name = elseLabel;
-                code.push_back(test);
+                emitCondition(
+                    branch->condition,
+                    thenLabel,
+                    elseLabel
+                );
 
+                markLabel(thenLabel);
                 statements(branch->thenBody);
 
-                if (!branch->elseBody.empty()) {
-                    Instruction jump{};
-                    jump.op = Op::Jump;
-                    jump.name = endLabel;
-                    code.push_back(jump);
-                }
+                if (!branch->elseBody.empty())
+                    jump(endLabel);
 
-                Instruction elseMark{};
-                elseMark.op = Op::Label;
-                elseMark.name = elseLabel;
-                code.push_back(elseMark);
-
+                markLabel(elseLabel);
                 statements(branch->elseBody);
 
-                if (!branch->elseBody.empty()) {
-                    Instruction endMark{};
-                    endMark.op = Op::Label;
-                    endMark.name = endLabel;
-                    code.push_back(endMark);
-                }
+                if (!branch->elseBody.empty())
+                    markLabel(endLabel);
             }
         }
     }

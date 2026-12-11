@@ -90,7 +90,8 @@ public:
                 std::string pair = src.substr(pos, 2);
 
                 if (pair == "==" || pair == "!=" ||
-                    pair == "<=" || pair == ">=") {
+                    pair == "<=" || pair == ">=" ||
+                    pair == "&&" || pair == "||") {
                     out.push_back({pair});
                     pos += 2;
                     continue;
