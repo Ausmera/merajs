@@ -84,4 +84,35 @@ struct IfStatement : Statement {
         elseBody(std::move(e)) {}
 };
 
+struct WhileStatement : Statement {
+    ExprPtr condition;
+    std::vector<StmtPtr> body;
+
+    WhileStatement(ExprPtr c, std::vector<StmtPtr> b)
+        : condition(std::move(c)), body(std::move(b)) {}
+};
+
+
+struct ForStatement : Statement {
+    StmtPtr initializer;
+    ExprPtr condition;
+    StmtPtr update;
+    std::vector<StmtPtr> body;
+
+    ForStatement(
+        StmtPtr init,
+        ExprPtr cond,
+        StmtPtr upd,
+        std::vector<StmtPtr> b
+    ) : initializer(std::move(init)),
+        condition(std::move(cond)),
+        update(std::move(upd)),
+        body(std::move(b)) {}
+};
+
+struct BreakStatement : Statement {};
+
+
+struct ContinueStatement : Statement {};
+
 }

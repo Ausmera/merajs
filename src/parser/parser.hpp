@@ -157,6 +157,15 @@ class Parser {
     }
 
     StmtPtr statement() {
+        if (match("break")) {
+            match(";");
+            return std::make_shared<BreakStatement>();
+        }
+
+        if (match("continue")) {
+            match(";");
+            return std::make_shared<ContinueStatement>();
+        }
         if (match("let") || match("const") || match("var")) {
             std::string name = take();
             expect("=");
@@ -167,6 +176,75 @@ class Parser {
 
             match(";");
             return result;
+        }
+
+        if (match("for")) {
+            expect("(");
+
+            StmtPtr initializer;
+            ExprPtr condition;
+            StmtPtr update;
+
+            // Initialization
+            if (!match(";")) {
+                if (match("let") || match("const") || match("var")) {
+                    std::string name = take();
+                    expect("=");
+
+                    initializer = std::make_shared<Declaration>(
+                        name, expression()
+                    );
+                } else {
+                    std::string name = take();
+                    expect("=");
+
+                    initializer = std::make_shared<Assignment>(
+                        name, expression()
+                    );
+                }
+
+                expect(";");
+            }
+
+            // Condition
+            if (peek() != ";")
+                condition = expression();
+
+            expect(";");
+
+            // Update
+            if (peek() != ")") {
+                std::string name = take();
+                expect("=");
+
+                update = std::make_shared<Assignment>(
+                    name, expression()
+                );
+            }
+
+            expect(")");
+
+            auto body = block();
+
+            return std::make_shared<ForStatement>(
+                initializer,
+                condition,
+                update,
+                std::move(body)
+            );
+        }
+
+        if (match("while")) {
+            expect("(");
+            auto condition = expression();
+            expect(")");
+
+            auto body = block();
+
+            return std::make_shared<WhileStatement>(
+                condition,
+                std::move(body)
+            );
         }
 
         if (match("if")) {

@@ -34,6 +34,9 @@ struct Instruction {
 };
 
 class IRGenerator {
+    // first = continue target, second = break target
+    std::vector<std::pair<std::string, std::string>> loopTargets;
+
     std::vector<Instruction> code;
     int temp = 0;
     int label = 0;
@@ -232,6 +235,7 @@ class IRGenerator {
         );
     }
 
+
     void statements(const std::vector<StmtPtr>& body) {
         for (const auto& s : body) {
             if (auto d = std::dynamic_pointer_cast<Declaration>(s)) {
@@ -283,6 +287,79 @@ class IRGenerator {
 
                 if (!branch->elseBody.empty())
                     markLabel(endLabel);
+            }
+            else if (std::dynamic_pointer_cast<BreakStatement>(s)) {
+                if (loopTargets.empty())
+                    throw std::runtime_error("'break' used outside a loop");
+
+                jump(loopTargets.back().second);
+            }
+            else if (std::dynamic_pointer_cast<ContinueStatement>(s)) {
+                if (loopTargets.empty())
+                    throw std::runtime_error("'continue' used outside a loop");
+
+                jump(loopTargets.back().first);
+            }
+            else if (auto loop =
+                std::dynamic_pointer_cast<WhileStatement>(s)) {
+
+                std::string startLabel = newLabel();
+                std::string bodyLabel = newLabel();
+                std::string endLabel = newLabel();
+
+                markLabel(startLabel);
+
+                emitCondition(
+                    loop->condition,
+                    bodyLabel,
+                    endLabel
+                );
+
+                markLabel(bodyLabel);
+
+                loopTargets.push_back({startLabel, endLabel});
+                statements(loop->body);
+                loopTargets.pop_back();
+
+                jump(startLabel);
+                markLabel(endLabel);
+            }
+            else if (auto loop =
+                std::dynamic_pointer_cast<ForStatement>(s)) {
+
+                if (loop->initializer)
+                    statements({loop->initializer});
+
+                std::string startLabel = newLabel();
+                std::string bodyLabel = newLabel();
+                std::string updateLabel = newLabel();
+                std::string endLabel = newLabel();
+
+                markLabel(startLabel);
+
+                if (loop->condition) {
+                    emitCondition(
+                        loop->condition,
+                        bodyLabel,
+                        endLabel
+                    );
+                } else {
+                    jump(bodyLabel);
+                }
+
+                markLabel(bodyLabel);
+
+                loopTargets.push_back({updateLabel, endLabel});
+                statements(loop->body);
+                loopTargets.pop_back();
+
+                markLabel(updateLabel);
+
+                if (loop->update)
+                    statements({loop->update});
+
+                jump(startLabel);
+                markLabel(endLabel);
             }
         }
     }
